@@ -16,6 +16,9 @@ import wasmUrl from 'wasm-vips/vips.wasm?url';
 import type { TiffOptions } from '@/types';
 import { loadPdfWithPasswordPrompt } from '../utils/password-prompt.js';
 import '../utils/setup-pdf-worker.js';
+import { ensureCrossOriginIsolation } from '../utils/cross-origin-isolation.js';
+
+void ensureCrossOriginIsolation();
 
 let files: File[] = [];
 let vipsInstance: typeof Vips | null = null;

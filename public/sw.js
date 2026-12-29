@@ -101,10 +101,17 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
+  const needsIsolation =
+    isLocal && ISOLATED_DESTINATIONS.has(event.request.destination);
+  const respond = (response) =>
+    event.respondWith(
+      needsIsolation ? response.then(withIsolationHeaders) : response
+    );
+
   if (isLocal && url.pathname.includes('/locales/')) {
-    event.respondWith(networkFirstStrategy(event.request));
+    respond(networkFirstStrategy(event.request));
   } else if (shouldCache(url.pathname, isCDN)) {
-    event.respondWith(cacheFirstStrategyWithDedup(event.request, isCDN));
+    respond(cacheFirstStrategyWithDedup(event.request, isCDN));
   } else if (
     isLocal &&
     (url.pathname.endsWith('.html') ||
@@ -113,9 +120,38 @@ self.addEventListener('fetch', (event) => {
         url.pathname
       ))
   ) {
-    event.respondWith(networkFirstStrategy(event.request));
+    respond(networkFirstStrategy(event.request));
+  } else if (needsIsolation) {
+    respond(fetch(event.request));
   }
 });
+
+/**
+ * Static hosts such as GitHub Pages can't send the COOP/COEP headers that
+ * SharedArrayBuffer needs, so add them here. The values match the ones in
+ * scripts/generate-security-headers.mjs.
+ */
+const ISOLATED_DESTINATIONS = new Set([
+  'document',
+  'iframe',
+  'worker',
+  'sharedworker',
+]);
+
+function withIsolationHeaders(response) {
+  // Opaque and redirect responses can't be rebuilt; pass them through.
+  if (response.status === 0 || response.redirected) return response;
+
+  const headers = new Headers(response.headers);
+  headers.set('Cross-Origin-Opener-Policy', 'same-origin');
+  headers.set('Cross-Origin-Embedder-Policy', 'credentialless');
+  headers.set('Cross-Origin-Resource-Policy', 'cross-origin');
+  return new Response(response.body, {
+    status: response.status,
+    statusText: response.statusText,
+    headers,
+  });
+}
 
 /**
  * Cache-first strategy with deduplication
@@ -141,19 +177,25 @@ async function cacheFirstStrategyWithDedup(request, isCDN) {
       networkResponse.status === 200 &&
       !networkResponse.redirected
     ) {
+      // A failed cache write (such as a full storage quota on the large WASM
+      // files) must not fail the request, because the download itself worked.
       const clone = networkResponse.clone();
-      const buffer = await clone.arrayBuffer();
-      if (buffer.byteLength > 0) {
-        const cache = await caches.open(CACHE_NAME);
-        await removeDuplicateCache(cache, fileName, isCDN);
-        await cache.put(
-          request,
-          new Response(buffer, {
-            status: networkResponse.status,
-            statusText: networkResponse.statusText,
-            headers: networkResponse.headers,
-          })
-        );
+      try {
+        const buffer = await clone.arrayBuffer();
+        if (buffer.byteLength > 0) {
+          const cache = await caches.open(CACHE_NAME);
+          await removeDuplicateCache(cache, fileName, isCDN);
+          await cache.put(
+            request,
+            new Response(buffer, {
+              status: networkResponse.status,
+              statusText: networkResponse.statusText,
+              headers: networkResponse.headers,
+            })
+          );
+        }
+      } catch (cacheError) {
+        console.warn('[ServiceWorker] Could not cache:', fileName, cacheError);
       }
     }
 

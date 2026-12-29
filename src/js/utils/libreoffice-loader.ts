@@ -14,6 +14,9 @@ import type {
 import { removeOleObjects } from './docx-ole.js';
 
 import { trText } from '../i18n/i18n.js';
+import { ensureCrossOriginIsolation } from './cross-origin-isolation.js';
+
+void ensureCrossOriginIsolation();
 
 const LIBREOFFICE_LOCAL_PATH = import.meta.env.BASE_URL + 'libreoffice-wasm/';
 const SOFFICE_JS_VERSION = '2';
