@@ -39,7 +39,11 @@ export async function ensureCrossOriginIsolation(): Promise<void> {
       `${import.meta.env.BASE_URL}sw.js`
     );
     // A worker from an older version doesn't add the headers yet.
-    await registration.update().catch(() => undefined);
+    try {
+      await registration.update();
+    } catch {
+      // Offline or unreachable: carry on with the installed worker.
+    }
     const incoming = registration.installing || registration.waiting;
     if (incoming) await waitForActivation(incoming);
     await navigator.serviceWorker.ready;
