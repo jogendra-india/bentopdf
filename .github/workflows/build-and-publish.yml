@@ -127,6 +127,7 @@ jobs:
           cache-to: type=gha,mode=max,scope=amd64-${{ matrix.mode.name }}
 
   build-arm64:
+    if: github.repository == 'alam00000/bentopdf'
     runs-on: ubuntu-24.04-arm  # Native ARM64 runner
     permissions:
       contents: read
